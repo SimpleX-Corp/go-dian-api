@@ -19,6 +19,7 @@ type Server struct {
 	cfg        *config.Config
 	httpServer *http.Server
 	client     *dian.Client
+	env        dian.Environment
 }
 
 // New creates a new server.
@@ -26,13 +27,14 @@ func New(cfg *config.Config) (*Server, error) {
 	var client *dian.Client
 	var err error
 
+	// Determine environment
+	env := dian.Habilitacion
+	if cfg.IsProduction() {
+		env = dian.Produccion
+	}
+
 	// Create DIAN client if not multi-tenant
 	if !cfg.MultiTenant {
-		env := dian.Habilitacion
-		if cfg.Env == "prod" || cfg.Env == "produccion" {
-			env = dian.Produccion
-		}
-
 		client, err = dian.NewClient(cfg.CertPath, cfg.CertPass, env)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create DIAN client: %w", err)
@@ -42,6 +44,7 @@ func New(cfg *config.Config) (*Server, error) {
 	s := &Server{
 		cfg:    cfg,
 		client: client,
+		env:    env,
 	}
 
 	mux := http.NewServeMux()
@@ -84,6 +87,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/status/", opt.FastStatusHandler)
 	mux.HandleFunc("/api/v1/ranges", s.handleRanges)
 	mux.HandleFunc("/api/v1/certificate", s.handleCertificate)
+	mux.HandleFunc("/api/v1/environment", s.handleEnvironment)
 }
 
 func (s *Server) middleware(next http.Handler) http.Handler {
@@ -268,6 +272,42 @@ func (s *Server) handleCertificate(w http.ResponseWriter, r *http.Request) {
 		"serial_number": info.SerialNumber,
 		"valid":         info.IsValid,
 		"expired":       info.IsExpired,
+	})
+}
+
+// GET /api/v1/environment
+func (s *Server) handleEnvironment(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	envName := "habilitacion"
+	envURL := "https://vpfe-hab.dian.gov.co/WcfDianCustomerServices.svc"
+	envDescription := "Testing/Certification environment"
+
+	if s.env == dian.Produccion {
+		envName = "produccion"
+		envURL = "https://vpfe.dian.gov.co/WcfDianCustomerServices.svc"
+		envDescription = "Production environment"
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"environment": envName,
+		"endpoint":    envURL,
+		"description": envDescription,
+		"available_environments": []map[string]string{
+			{
+				"name":        "habilitacion",
+				"endpoint":    "https://vpfe-hab.dian.gov.co/WcfDianCustomerServices.svc",
+				"description": "Testing/Certification - Use for development and DIAN certification process",
+			},
+			{
+				"name":        "produccion",
+				"endpoint":    "https://vpfe.dian.gov.co/WcfDianCustomerServices.svc",
+				"description": "Production - Use for real invoices after DIAN approval",
+			},
+		},
 	})
 }
 

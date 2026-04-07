@@ -18,7 +18,7 @@ type Config struct {
 	// DIAN settings
 	CertPath string
 	CertPass string
-	Env      string // "hab" or "prod"
+	Env      string // "hab", "habilitacion", "prod", "produccion"
 
 	// Optional: Multi-tenant mode
 	MultiTenant bool
@@ -29,6 +29,24 @@ type Config struct {
 
 	// Optional: CORS
 	CORSOrigins []string
+}
+
+// IsProduction returns true if configured for production environment.
+func (c *Config) IsProduction() bool {
+	switch c.Env {
+	case "prod", "produccion", "production":
+		return true
+	default:
+		return false
+	}
+}
+
+// EnvironmentName returns the normalized environment name.
+func (c *Config) EnvironmentName() string {
+	if c.IsProduction() {
+		return "produccion"
+	}
+	return "habilitacion"
 }
 
 // Load loads configuration from environment variables.
