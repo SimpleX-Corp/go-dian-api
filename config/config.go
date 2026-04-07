@@ -20,6 +20,15 @@ type Config struct {
 	CertPass string
 	Env      string // "hab", "habilitacion", "prod", "produccion"
 
+	// Mode: SP (Software Propio) or PT (Proveedor Tecnológico)
+	// SP: Single certificate for everything
+	// PT: PT cert for WS-Security, client certs for XAdES
+	Mode string
+
+	// PT Mode only: PT certificate (for WS-Security signing)
+	PTCertPath string
+	PTCertPass string
+
 	// Optional: Multi-tenant mode
 	MultiTenant bool
 	DBPath      string // SQLite path for tenant storage
@@ -58,6 +67,9 @@ func Load() (*Config, error) {
 		CertPath:     getEnv("CERT_PATH", ""),
 		CertPass:     getEnv("CERT_PASS", ""),
 		Env:          getEnv("DIAN_ENV", "hab"),
+		Mode:         getEnv("DIAN_MODE", "SP"),
+		PTCertPath:   getEnv("PT_CERT_PATH", ""),
+		PTCertPass:   getEnv("PT_CERT_PASS", ""),
 		MultiTenant:  getBool("MULTI_TENANT", false),
 		DBPath:       getEnv("DB_PATH", "dian.db"),
 		APIKey:       getEnv("API_KEY", ""),
@@ -66,15 +78,37 @@ func Load() (*Config, error) {
 
 	// Validate
 	if !cfg.MultiTenant {
-		if cfg.CertPath == "" {
-			return nil, fmt.Errorf("CERT_PATH is required (or enable MULTI_TENANT mode)")
-		}
-		if cfg.CertPass == "" {
-			return nil, fmt.Errorf("CERT_PASS is required")
+		if cfg.IsPTMode() {
+			// PT mode requires both PT and client certificates
+			if cfg.PTCertPath == "" {
+				return nil, fmt.Errorf("PT_CERT_PATH is required in PT mode")
+			}
+			if cfg.PTCertPass == "" {
+				return nil, fmt.Errorf("PT_CERT_PASS is required in PT mode")
+			}
+			if cfg.CertPath == "" {
+				return nil, fmt.Errorf("CERT_PATH (client cert) is required in PT mode")
+			}
+			if cfg.CertPass == "" {
+				return nil, fmt.Errorf("CERT_PASS (client cert) is required in PT mode")
+			}
+		} else {
+			// SP mode requires single certificate
+			if cfg.CertPath == "" {
+				return nil, fmt.Errorf("CERT_PATH is required (or enable MULTI_TENANT mode)")
+			}
+			if cfg.CertPass == "" {
+				return nil, fmt.Errorf("CERT_PASS is required")
+			}
 		}
 	}
 
 	return cfg, nil
+}
+
+// IsPTMode returns true if configured as Proveedor Tecnológico.
+func (c *Config) IsPTMode() bool {
+	return c.Mode == "PT" || c.Mode == "pt"
 }
 
 func getEnv(key, defaultVal string) string {

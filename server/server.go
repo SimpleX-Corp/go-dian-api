@@ -35,7 +35,17 @@ func New(cfg *config.Config) (*Server, error) {
 
 	// Create DIAN client if not multi-tenant
 	if !cfg.MultiTenant {
-		client, err = dian.NewClient(cfg.CertPath, cfg.CertPass, env)
+		if cfg.IsPTMode() {
+			// PT mode: separate certificates for WS-Security (PT) and XAdES (client)
+			client, err = dian.NewClientPT(
+				cfg.PTCertPath, cfg.PTCertPass, // PT cert for WS-Security
+				cfg.CertPath, cfg.CertPass,     // Client cert for XAdES
+				env,
+			)
+		} else {
+			// SP mode: single certificate for everything
+			client, err = dian.NewClient(cfg.CertPath, cfg.CertPass, env)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to create DIAN client: %w", err)
 		}
@@ -292,10 +302,20 @@ func (s *Server) handleEnvironment(w http.ResponseWriter, r *http.Request) {
 		envDescription = "Production environment"
 	}
 
+	// Mode info
+	mode := "SP"
+	modeDescription := "Software Propio - Single certificate for XAdES and WS-Security"
+	if s.cfg.IsPTMode() {
+		mode = "PT"
+		modeDescription = "Proveedor Tecnológico - PT cert for WS-Security, client cert for XAdES"
+	}
+
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"environment": envName,
 		"endpoint":    envURL,
 		"description": envDescription,
+		"mode":        mode,
+		"mode_description": modeDescription,
 		"available_environments": []map[string]string{
 			{
 				"name":        "habilitacion",
@@ -306,6 +326,18 @@ func (s *Server) handleEnvironment(w http.ResponseWriter, r *http.Request) {
 				"name":        "produccion",
 				"endpoint":    "https://vpfe.dian.gov.co/WcfDianCustomerServices.svc",
 				"description": "Production - Use for real invoices after DIAN approval",
+			},
+		},
+		"available_modes": []map[string]string{
+			{
+				"name":        "SP",
+				"description": "Software Propio - Your company's own invoicing software",
+				"certificates": "1 certificate (company) for both XAdES and WS-Security",
+			},
+			{
+				"name":        "PT",
+				"description": "Proveedor Tecnológico - Invoice on behalf of other companies",
+				"certificates": "2 certificates: PT cert (WS-Security) + Client cert (XAdES)",
 			},
 		},
 	})
