@@ -73,14 +73,15 @@ func (s *Server) Shutdown() {
 }
 
 func (s *Server) registerRoutes(mux *http.ServeMux) {
-	// Health check
-	mux.HandleFunc("/health", s.handleHealth)
+	// Health check - optimized, zero allocation
+	mux.HandleFunc("/health", FastHealthHandler)
 
-	// API v1
-	mux.HandleFunc("/api/v1/invoices", s.handleInvoices)
+	// API v1 - use optimized handlers
+	opt := &OptimizedServer{Server: s}
+	mux.HandleFunc("/api/v1/invoices", opt.FastInvoiceHandler)
 	mux.HandleFunc("/api/v1/credit-notes", s.handleCreditNotes)
 	mux.HandleFunc("/api/v1/debit-notes", s.handleDebitNotes)
-	mux.HandleFunc("/api/v1/status/", s.handleStatus)
+	mux.HandleFunc("/api/v1/status/", opt.FastStatusHandler)
 	mux.HandleFunc("/api/v1/ranges", s.handleRanges)
 	mux.HandleFunc("/api/v1/certificate", s.handleCertificate)
 }
